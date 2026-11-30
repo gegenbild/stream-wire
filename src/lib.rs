@@ -2,6 +2,10 @@
 //! session authorization are checked by the caller after structural decoding.
 #![cfg_attr(not(feature = "c-api"), forbid(unsafe_code))]
 
+pub mod fec;
+
+pub mod reliable;
+
 pub const HEADER_LEN: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
