@@ -81,6 +81,37 @@ pub unsafe extern "C" fn stream_wire_decode_header(
 mod tests {
     use super::*;
 
+    #[cfg(feature = "c-api")]
+    #[test]
+    fn native_decoder_writes_only_complete_valid_envelopes() {
+        let expected = DatagramHeader {
+            channel: 3,
+            flags: 0,
+            session_wire_id: 73,
+            media_epoch: 0,
+            sequence: 19,
+        };
+        let sentinel = DatagramHeader {
+            channel: 0,
+            ..expected
+        };
+        let mut out = sentinel;
+        let mut wire = expected.encode();
+        unsafe {
+            assert_eq!(stream_wire_decode_header(wire.as_ptr(), 15, &mut out), 1);
+            assert_eq!(
+                stream_wire_decode_header(std::ptr::null(), 16, &mut out),
+                -1
+            );
+            wire[2] = 1;
+            assert_eq!(stream_wire_decode_header(wire.as_ptr(), 16, &mut out), 2);
+            assert_eq!(out, sentinel);
+            wire[2] = 0;
+            assert_eq!(stream_wire_decode_header(wire.as_ptr(), 16, &mut out), 0);
+        }
+        assert_eq!(out, expected);
+    }
+
     #[test]
     fn established_envelope_layout_and_reserved_field() {
         let h = DatagramHeader {
