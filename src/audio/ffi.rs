@@ -1,7 +1,7 @@
 //! Borrow Opus packet views only during the platform's synchronous decode callback.
 use super::{Outcome, Playout, Receiver, Status};
 use crate::media::{self, AudioLimits};
-use std::{ffi::c_void, ptr, slice};
+use std::{ffi::c_void, ptr};
 #[repr(C)]
 struct Packet {
     data: *const u8,
