@@ -32,6 +32,14 @@ fn coefficient(parity_count: usize, row: usize, column: usize) -> u8 {
     inverse(((parity_count + column) ^ row) as u8)
 }
 
+pub(crate) fn fill_coefficients(weights: &mut [u8], data: usize, parity: usize) {
+    for (row, entries) in weights.chunks_exact_mut(data).enumerate() {
+        for (col, weight) in entries.iter_mut().enumerate() {
+            *weight = coefficient(parity, row, col);
+        }
+    }
+}
+
 fn add_scaled(out: &mut [u8], source: &[u8], scale: u8) {
     if scale == 0 {
         return;

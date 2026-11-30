@@ -2,7 +2,13 @@
 //! session authorization are checked by the caller after structural decoding.
 #![cfg_attr(not(feature = "c-api"), forbid(unsafe_code))]
 
+pub mod audio;
 pub mod fec;
+mod sequence;
+pub mod shard;
+#[cfg(feature = "c-api")]
+mod native;
+pub mod video;
 
 pub mod reliable;
 

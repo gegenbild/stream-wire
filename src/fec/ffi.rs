@@ -1,16 +1,12 @@
 //! The protocol C wrapper validates row counts, shard lengths, pointers and disjoint storage.
-use super::{add_scaled, coefficient, reconstruct};
+use super::{add_scaled, fill_coefficients, reconstruct};
 use std::slice::{from_raw_parts, from_raw_parts_mut};
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn stream_wire_rs_coefficients(out: *mut u8, data: u16, parity: u16) {
     let (d, p) = (usize::from(data), usize::from(parity));
     let coefficients = unsafe { from_raw_parts_mut(out, d * p) };
-    for (row, weights) in coefficients.chunks_exact_mut(d).enumerate() {
-        for (col, weight) in weights.iter_mut().enumerate() {
-            *weight = coefficient(p, row, col);
-        }
-    }
+    fill_coefficients(coefficients, d, p);
 }
 
 #[unsafe(no_mangle)]
