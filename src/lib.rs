@@ -4,11 +4,12 @@
 
 pub mod audio;
 pub mod fec;
+pub mod hello;
 pub mod input;
-mod sequence;
-pub mod shard;
 #[cfg(feature = "c-api")]
 mod native;
+mod sequence;
+pub mod shard;
 pub mod video;
 
 pub mod reliable;
