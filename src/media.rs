@@ -10,6 +10,10 @@ const KEY_FRAME: u8 = 1;
 const VIDEO_HEADERS: usize = HEADER_LEN + VideoHeader::LEN;
 const AUDIO_HEADERS: usize = HEADER_LEN + AudioHeader::LEN;
 
+pub const MICROPHONE_CHANNEL: u8 = 8;
+pub const MAX_MICROPHONE_PAYLOAD: usize = 1500;
+pub const MAX_MICROPHONE_DATAGRAM: usize = HEADER_LEN + MAX_MICROPHONE_PAYLOAD;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaError {
     Malformed,

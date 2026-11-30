@@ -27,14 +27,14 @@ pub struct Shard {
 #[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Status {
-    Invalid,
-    Accepted,
-    Dropped,
-    Published,
-    Protocol,
-    Codec,
-    Rejected,
-    Resource,
+    Invalid = 0,
+    Accepted = 1,
+    Dropped = 2,
+    Published = 3,
+    Protocol = 4,
+    Codec = 5,
+    Rejected = 6,
+    Resource = 7,
 }
 
 #[repr(C)]

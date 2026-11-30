@@ -16,8 +16,8 @@ impl Decoder {
     fn dispatch(&self, sample: u64, packets: *const Packet, recovered: u8) -> Result<(), Status> {
         match unsafe { (self.callback)(self.user, sample, packets, recovered) } {
             0 => Ok(()),
-            5 => Err(Status::Codec),
-            6 => Err(Status::Rejected),
+            status if status == Status::Codec as i32 => Err(Status::Codec),
+            status if status == Status::Rejected as i32 => Err(Status::Rejected),
             _ => Err(Status::Resource),
         }
     }

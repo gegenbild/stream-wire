@@ -96,6 +96,56 @@ mod tests {
 
     #[cfg(feature = "c-api")]
     #[test]
+    fn native_media_discriminants_match_c_headers() {
+        use audio::Status as Audio;
+        use video::receive::{Reason, Status as Video};
+
+        let audio = include_str!("../include/stream_wire_audio.h");
+        let video = include_str!("../include/stream_wire_video.h");
+        for (header, prefix, variants) in [
+            (
+                audio,
+                "STREAM_WIRE_AUDIO_",
+                &[
+                    ("INVALID", Audio::Invalid as u32),
+                    ("ACCEPTED", Audio::Accepted as u32),
+                    ("DROPPED", Audio::Dropped as u32),
+                    ("PUBLISHED", Audio::Published as u32),
+                    ("PROTOCOL", Audio::Protocol as u32),
+                    ("CODEC", Audio::Codec as u32),
+                    ("REJECTED", Audio::Rejected as u32),
+                    ("RESOURCE", Audio::Resource as u32),
+                ][..],
+            ),
+            (
+                video,
+                "STREAM_WIRE_VIDEO_",
+                &[
+                    ("ACCEPTED", Video::Accepted as u32),
+                    ("DROPPED", Video::Dropped as u32),
+                    ("READY", Video::Ready as u32),
+                    ("REQUEST_IDR", Video::RequestIdr as u32),
+                    ("PROTOCOL", Video::Protocol as u32),
+                    ("RESOURCE", Video::Resource as u32),
+                    ("WINDOW", Reason::Window as u32),
+                    ("CONFLICT", Reason::Conflict as u32),
+                    ("INVALID_ACCESS_UNIT", Reason::InvalidAccessUnit as u32),
+                    ("MISSING_KEY", Reason::MissingKey as u32),
+                ][..],
+            ),
+        ] {
+            for (name, value) in variants {
+                let declaration = format!("{prefix}{name} = {value},");
+                assert!(
+                    header.lines().any(|line| line.trim() == declaration),
+                    "Missing C discriminant: {declaration}",
+                );
+            }
+        }
+    }
+
+    #[cfg(feature = "c-api")]
+    #[test]
     fn native_decoder_writes_only_complete_valid_envelopes() {
         let expected = DatagramHeader {
             channel: 3,

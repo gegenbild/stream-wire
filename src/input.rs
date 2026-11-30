@@ -1,7 +1,12 @@
 //! Typed protocol-v1 input records and channel-5 motion datagrams. Stream
 //! framing, session permissions and ordering between motion and edges belong
 //! to the connection consuming these records.
-use crate::{DatagramHeader, reliable::Envelope};
+use crate::{DatagramHeader, HEADER_LEN, reliable::Envelope};
+
+pub const MOTION_CHANNEL: u8 = 5;
+const MOTION_PREFIX_LEN: usize = HEADER_LEN + 8;
+const TOUCH_MOTION_LEN: usize = 16;
+pub const MAX_MOTION_DATAGRAM: usize = MOTION_PREFIX_LEN + TOUCH_MOTION_LEN;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Edge {
@@ -162,10 +167,10 @@ pub fn decode_reliable(frame: &[u8]) -> Option<(u32, Edge)> {
 
 pub fn decode_motion(wire: u32, bytes: &[u8]) -> Option<(u32, Motion)> {
     let header = DatagramHeader::decode(bytes).ok()?;
-    let body = bytes.get(24..)?;
+    let body = bytes.get(MOTION_PREFIX_LEN..)?;
     if wire == 0
         || header.session_wire_id != wire
-        || header.channel != 5
+        || header.channel != MOTION_CHANNEL
         || header.flags != 0
         || header.media_epoch != 0
         || header.sequence == 0
@@ -179,7 +184,7 @@ pub fn decode_motion(wire: u32, bytes: &[u8]) -> Option<(u32, Motion)> {
             x: u16_at(body, 0),
             y: u16_at(body, 2),
         },
-        (3, 16) => Motion::Touch {
+        (3, TOUCH_MOTION_LEN) => Motion::Touch {
             contact: u32_at(body, 0),
             sample: TouchSample::decode(&body[4..]),
         },
@@ -204,7 +209,7 @@ mod ffi {
         data: *const u8,
         len: usize,
     ) -> bool {
-        if data.is_null() || (len != 28 && len != 40) {
+        if data.is_null() || (len != MOTION_PREFIX_LEN + 4 && len != MAX_MOTION_DATAGRAM) {
             return false;
         }
         decode_motion(wire, unsafe { std::slice::from_raw_parts(data, len) }).is_some()

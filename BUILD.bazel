@@ -21,4 +21,5 @@ rust_static_library(
 rust_test(
     name = "wire_test",
     crate = ":stream-wire",
+    compile_data = ["include/stream_wire_audio.h", "include/stream_wire_video.h"],
 )

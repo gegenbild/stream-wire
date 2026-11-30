@@ -58,20 +58,20 @@ impl Shard {
 #[repr(i32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
-    Accepted,
-    Dropped,
-    Ready,
-    RequestIdr,
-    Protocol,
-    Resource,
+    Accepted = 0,
+    Dropped = 1,
+    Ready = 2,
+    RequestIdr = 3,
+    Protocol = 4,
+    Resource = 5,
 }
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
     Window = 1,
-    Conflict,
-    InvalidAccessUnit,
-    MissingKey,
+    Conflict = 2,
+    InvalidAccessUnit = 3,
+    MissingKey = 4,
 }
 
 #[derive(Default)]
