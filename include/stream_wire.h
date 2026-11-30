@@ -24,6 +24,9 @@ typedef struct {
     uint32_t payload_len, status;
     uint64_t correlation;
 } StreamWireEnvelope;
+/* Validate a complete SQM1 input notification or channel-5 input DATAGRAM. */
+bool stream_wire_validate_reliable_input(const uint8_t *data, size_t len);
+bool stream_wire_validate_realtime_input(uint32_t wire_id, const uint8_t *data, size_t len);
 /* Private fixed-header ABI: caller checks pointers and a minimum size of 16/24. */
 void stream_wire_encode_lane(StreamWireLane value, uint8_t *output);
 bool stream_wire_decode_lane(const uint8_t *input, StreamWireLane *out);

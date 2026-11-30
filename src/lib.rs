@@ -4,6 +4,7 @@
 
 pub mod audio;
 pub mod fec;
+pub mod input;
 mod sequence;
 pub mod shard;
 #[cfg(feature = "c-api")]
