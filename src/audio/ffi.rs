@@ -1,5 +1,6 @@
 //! Borrow Opus packet views only during the platform's synchronous decode callback.
-use super::{Outcome, Playout, Receiver, Shard, Status};
+use super::{Outcome, Playout, Receiver, Status};
+use crate::media::{self, AudioLimits};
 use std::{ffi::c_void, ptr, slice};
 #[repr(C)]
 struct Packet {
@@ -44,46 +45,53 @@ impl Playout for Decoder {
         self.dispatch(0, ptr::null(), 0)
     }
 }
+struct Audio {
+    limits: AudioLimits,
+    receiver: Receiver,
+}
 #[unsafe(no_mangle)]
-unsafe extern "C" fn stream_wire_audio_new(maximum: usize) -> *mut c_void {
-    Receiver::new(maximum).map_or(ptr::null_mut(), crate::native::owned)
+unsafe extern "C" fn stream_wire_audio_new(wire: u32, datagram: u16, maximum: u16) -> *mut c_void {
+    let Some(limits) = AudioLimits::new(wire, datagram, maximum) else {
+        return ptr::null_mut();
+    };
+    let Some(receiver) = Receiver::new(usize::from(maximum)) else {
+        return ptr::null_mut();
+    };
+    crate::native::owned(Audio { limits, receiver })
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn stream_wire_audio_free(raw: *mut c_void) {
     if !raw.is_null() {
-        unsafe { drop(Box::from_raw(raw.cast::<Receiver>())) };
+        unsafe { drop(Box::from_raw(raw.cast::<Audio>())) };
     }
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn stream_wire_audio_reset(raw: *mut c_void) {
-    if let Some(receiver) = unsafe { raw.cast::<Receiver>().as_mut() } {
-        receiver.reset();
+    if let Some(receiver) = unsafe { raw.cast::<Audio>().as_mut() } {
+        receiver.receiver.reset();
     }
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn stream_wire_audio_push(
     raw: *mut c_void,
-    shard: *const Shard,
     payload: *const u8,
     len: usize,
     callback: Option<Callback>,
     user: *mut c_void,
 ) -> Outcome {
-    let (Some(receiver), Some(shard), Some(callback)) = (
-        unsafe { raw.cast::<Receiver>().as_mut() },
-        unsafe { shard.as_ref() },
-        callback,
-    ) else {
+    let (Some(audio), Some(callback)) = (unsafe { raw.cast::<Audio>().as_mut() }, callback) else {
         return Outcome::new(Status::Invalid);
     };
-    if payload.is_null() || len > 1152 {
-        return Outcome::new(Status::Protocol);
+    let packet = unsafe { media::from_raw(payload, len) };
+    match packet.and_then(|p| audio.limits.shard(p)) {
+        Ok(Some((shard, coding))) => {
+            audio
+                .receiver
+                .push(shard, coding, &mut Decoder { callback, user })
+        }
+        Ok(None) => Outcome::new(Status::Dropped),
+        Err(_) => Outcome::new(Status::Protocol),
     }
-    receiver.push(
-        *shard,
-        unsafe { slice::from_raw_parts(payload, len) },
-        &mut Decoder { callback, user },
-    )
 }
 #[unsafe(no_mangle)]
 unsafe extern "C" fn stream_wire_audio_expire(
@@ -92,9 +100,11 @@ unsafe extern "C" fn stream_wire_audio_expire(
     callback: Option<Callback>,
     user: *mut c_void,
 ) -> Outcome {
-    let (Some(receiver), Some(callback)) = (unsafe { raw.cast::<Receiver>().as_mut() }, callback)
+    let (Some(receiver), Some(callback)) = (unsafe { raw.cast::<Audio>().as_mut() }, callback)
     else {
         return Outcome::new(Status::Invalid);
     };
-    receiver.expire(sample, &mut Decoder { callback, user })
+    receiver
+        .receiver
+        .expire(sample, &mut Decoder { callback, user })
 }

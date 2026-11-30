@@ -1,5 +1,6 @@
 //! Native ownership and direct writes into the Android adapter's AU storage.
-use super::receive::{Reason, Receiver, Shard, Status};
+use super::receive::{Reason, Receiver, Status};
+use crate::media::{self, VideoLimits};
 use std::{ffi::c_void, ptr, slice};
 
 #[repr(C)]
@@ -9,29 +10,41 @@ struct Outcome {
     repaired: usize,
 }
 
+struct Video {
+    limits: VideoLimits,
+    receiver: Receiver,
+}
+
 #[unsafe(no_mangle)]
 unsafe extern "C" fn stream_wire_video_new(
+    wire: u32,
+    epoch: u32,
+    datagram: u16,
+    shard: u16,
     max_au: usize,
     generation: u32,
     max_fec: u8,
 ) -> *mut c_void {
-    let Ok(value) = Receiver::new(max_au, generation, max_fec) else {
+    let Some(limits) = VideoLimits::new(wire, epoch, datagram, shard, max_fec != 0) else {
         return ptr::null_mut();
     };
-    crate::native::owned(value)
+    let Ok(receiver) = Receiver::new(max_au, generation, max_fec) else {
+        return ptr::null_mut();
+    };
+    crate::native::owned(Video { limits, receiver })
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn stream_wire_video_reset(raw: *mut c_void) {
-    if let Some(receiver) = unsafe { raw.cast::<Receiver>().as_mut() } {
-        receiver.reset();
+    if let Some(receiver) = unsafe { raw.cast::<Video>().as_mut() } {
+        receiver.receiver.reset();
     }
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn stream_wire_video_free(raw: *mut c_void) {
     if !raw.is_null() {
-        unsafe { drop(Box::from_raw(raw.cast::<Receiver>())) };
+        unsafe { drop(Box::from_raw(raw.cast::<Video>())) };
     }
 }
 
@@ -40,7 +53,6 @@ type OutputFn = unsafe extern "C" fn(*mut c_void, u32, u8, usize) -> *mut u8;
 #[unsafe(no_mangle)]
 unsafe extern "C" fn stream_wire_video_push(
     raw: *mut c_void,
-    shard: *const Shard,
     payload: *const u8,
     size: usize,
     output: Option<OutputFn>,
@@ -51,18 +63,20 @@ unsafe extern "C" fn stream_wire_video_push(
         recovery_reason: Reason::Window as u32,
         repaired: 0,
     };
-    let (Some(receiver), Some(shard), Some(output)) = (
-        unsafe { raw.cast::<Receiver>().as_mut() },
-        unsafe { shard.as_ref() },
-        output,
-    ) else {
+    let (Some(video), Some(output)) = (unsafe { raw.cast::<Video>().as_mut() }, output) else {
         return result;
     };
-    if payload.is_null() || size == 0 || size > 65_488 {
-        return result;
-    }
-    let input = unsafe { slice::from_raw_parts(payload, size) };
-    let outcome = receiver.push(*shard, input);
+    let packet = unsafe { media::from_raw(payload, size) };
+    let (shard, coding) = match packet.and_then(|p| video.limits.shard(p)) {
+        Ok(Some(parts)) => parts,
+        Ok(None) => {
+            result.status = Status::Dropped as i32;
+            return result;
+        }
+        Err(_) => return result,
+    };
+    let receiver = &mut video.receiver;
+    let outcome = receiver.push(shard, coding);
     result.status = outcome.status as i32;
     result.recovery_reason = outcome.reason as u32;
     result.repaired = outcome.recovered;

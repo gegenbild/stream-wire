@@ -88,6 +88,15 @@ impl AudioHeader {
     }
 }
 
+pub(crate) fn systematic_payload(coding: &[u8], maximum: usize) -> Option<&[u8]> {
+    let len = usize::from(u16::from_be_bytes(*coding.first_chunk::<2>()?));
+    if len == 0 || len > maximum {
+        return None;
+    }
+    let (packet, padding) = coding[2..].split_at_checked(len)?;
+    padding.iter().all(|&byte| byte == 0).then_some(packet)
+}
+
 #[cfg(feature = "c-api")]
 mod ffi {
     use super::*;

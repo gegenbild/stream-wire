@@ -6,6 +6,7 @@ pub mod audio;
 pub mod fec;
 pub mod hello;
 pub mod input;
+pub mod media;
 #[cfg(feature = "c-api")]
 mod native;
 mod sequence;

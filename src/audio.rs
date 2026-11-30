@@ -3,6 +3,7 @@
 use crate::{
     fec,
     sequence::{Admission, Window},
+    shard::systematic_payload,
 };
 
 #[cfg(feature = "c-api")]
@@ -80,12 +81,6 @@ impl Default for Rows {
     }
 }
 
-fn packet(raw: &[u8], maximum: usize) -> Option<&[u8]> {
-    let len = usize::from(u16::from_be_bytes([raw[0], raw[1]]));
-    (len != 0 && len <= maximum && len + 2 <= raw.len() && raw[2 + len..].iter().all(|&x| x == 0))
-        .then(|| &raw[2..2 + len])
-}
-
 impl Slot {
     fn ready(&self) -> bool {
         self.invalid || self.present.count_ones() >= 4
@@ -114,7 +109,7 @@ impl Slot {
         let mut packets = [None; 4];
         for (i, out) in packets.iter_mut().enumerate() {
             if complete || marks[i] == 0 {
-                let Some(bytes) = packet(&self.rows.0[i][..self.size], max) else {
+                let Some(bytes) = systematic_payload(&self.rows.0[i][..self.size], max) else {
                     return Ok(([None; 4], 0));
                 };
                 *out = Some(bytes);
@@ -223,7 +218,7 @@ impl Receiver {
             || !(16..=MAX_SIZE).contains(&payload.len())
             || payload.len() != usize::from(shard.size)
             || !payload.len().is_multiple_of(16)
-            || (shard.row < 4 && packet(payload, self.maximum).is_none())
+            || (shard.row < 4 && systematic_payload(payload, self.maximum).is_none())
         {
             return Err(Status::Protocol);
         }

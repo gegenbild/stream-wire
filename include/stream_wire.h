@@ -32,6 +32,8 @@ void stream_wire_encode_lane(StreamWireLane value, uint8_t *output);
 bool stream_wire_decode_lane(const uint8_t *input, StreamWireLane *out);
 void stream_wire_encode_envelope(StreamWireEnvelope value, uint8_t *output);
 bool stream_wire_decode_envelope(const uint8_t *input, StreamWireEnvelope *out);
+/* Route one received host audio or video datagram to its negotiated session. */
+bool stream_wire_media_header(const uint8_t *input, size_t len, StreamWireDatagramHeader *out);
 int32_t stream_wire_decode_header(const uint8_t *input, size_t len, StreamWireDatagramHeader *out);
 /* RS hooks for the checked moonlight protocol C ABI. Dimensions and readable,
  * non-overlapping row buffers are validated by its public entry points. */
