@@ -1,5 +1,5 @@
 //! Artemis v1 Video Data DATAGRAMs for one streaming session and media epoch.
-//! Systematic RS parity and frame-scoped shard sizes are negotiated independently.
+//! Shard sizes follow the path MTU per frame. Systematic RS parity is optional.
 
 #[cfg(feature = "c-api")]
 mod ffi;
@@ -45,7 +45,6 @@ pub struct VideoPacketizer {
     codec_generation: u32,
     coding_shard_bytes: u16,
     maximum_shard_bytes: u16,
-    dynamic_shards: bool,
     next_frame_id: u32,
     next_sequence: u32,
     next_parity_sequence: u32,
@@ -75,7 +74,6 @@ impl VideoPacketizer {
             codec_generation,
             coding_shard_bytes,
             maximum_shard_bytes: coding_shard_bytes,
-            dynamic_shards: false,
             next_frame_id: 1,
             next_sequence: 0,
             next_parity_sequence: 0,
@@ -100,28 +98,20 @@ impl VideoPacketizer {
         HEADER_BYTES + usize::from(self.coding_shard_bytes)
     }
 
-    pub fn with_dynamic_shards(mut self, enabled: bool) -> Self {
-        self.dynamic_shards = enabled;
-        self
-    }
-
     pub fn fec_percent(&self) -> u8 {
         self.fec_percent
     }
 
     /// Select the size for the next frame. Already packetized frames retain their size.
-    /// A fixed-size receiver must wait if its negotiated datagrams no longer fit.
     pub fn update_datagram_limit(&mut self, live: usize) -> bool {
-        if self.dynamic_shards {
-            let available = live
-                .saturating_sub(HEADER_BYTES)
-                .min(usize::from(self.maximum_shard_bytes));
-            if available < 512 {
-                return false;
-            }
-            self.coding_shard_bytes = (available / 16 * 16) as u16;
+        let available = live
+            .saturating_sub(HEADER_BYTES)
+            .min(usize::from(self.maximum_shard_bytes));
+        if available < 512 {
+            return false;
         }
-        self.datagram_len() <= live
+        self.coding_shard_bytes = (available / 16 * 16) as u16;
+        true
     }
 
     pub fn max_access_unit_len(&self) -> usize {
@@ -305,12 +295,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn path_budget_changes_between_frames_and_respects_legacy_size() {
-        let mut fixed = VideoPacketizer::new(1, 2, 3, 1152).unwrap();
-        assert!(!fixed.update_datagram_limit(959));
-        assert_eq!(fixed.datagram_len(), 1192);
-        assert!(fixed.update_datagram_limit(1192));
-        let mut sender = fixed.with_dynamic_shards(true);
+    fn path_budget_changes_only_between_frames() {
+        let mut sender = VideoPacketizer::new(1, 2, 3, 1152).unwrap();
         let mut first = sender.packetize(vec![1; 2300], true).unwrap();
         assert_eq!(first.next().unwrap().len(), 1192);
         assert!(sender.update_datagram_limit(959));
@@ -393,8 +379,7 @@ mod tests {
         let mut sender = VideoPacketizer::new(1, 2, 9, 1152)
             .unwrap()
             .with_fec(20)
-            .unwrap()
-            .with_dynamic_shards(true);
+            .unwrap();
         for (i, limit) in [1192, 552].into_iter().enumerate() {
             assert!(sender.update_datagram_limit(limit));
             let mut expected: Vec<u8> = (0..3800).map(|i| (i % 251) as u8).collect();
