@@ -1,6 +1,6 @@
 //! Borrow Opus packet views only during the platform's synchronous decode callback.
 use super::{Outcome, Playout, Receiver, Status};
-use crate::media::{self, AudioLimits};
+use crate::media::{self, AudioLimits, DecodedPacket};
 use std::{ffi::c_void, ptr};
 #[repr(C)]
 struct Packet {
@@ -72,17 +72,16 @@ unsafe extern "C" fn stream_wire_audio_reset(raw: *mut c_void) {
     }
 }
 #[unsafe(no_mangle)]
-unsafe extern "C" fn stream_wire_audio_push(
+unsafe extern "C" fn stream_wire_audio_push_packet(
     raw: *mut c_void,
-    payload: *const u8,
-    len: usize,
+    packet: *const DecodedPacket,
     callback: Option<Callback>,
     user: *mut c_void,
 ) -> Outcome {
     let (Some(audio), Some(callback)) = (unsafe { raw.cast::<Audio>().as_mut() }, callback) else {
         return Outcome::new(Status::Invalid);
     };
-    let packet = unsafe { media::from_raw(payload, len) };
+    let packet = unsafe { media::from_decoded(packet) };
     match packet.and_then(|p| audio.limits.shard(p)) {
         Ok(Some((shard, coding))) => {
             audio

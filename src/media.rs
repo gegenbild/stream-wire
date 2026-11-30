@@ -10,6 +10,10 @@ const KEY_FRAME: u8 = 1;
 const VIDEO_HEADERS: usize = HEADER_LEN + VideoHeader::LEN;
 const AUDIO_HEADERS: usize = HEADER_LEN + AudioHeader::LEN;
 
+const VIDEO_DATA_CHANNEL: u8 = 1;
+const VIDEO_PARITY_CHANNEL: u8 = 2;
+const AUDIO_DATA_CHANNEL: u8 = 3;
+const AUDIO_PARITY_CHANNEL: u8 = 4;
 pub const MICROPHONE_CHANNEL: u8 = 8;
 pub const MAX_MICROPHONE_PAYLOAD: usize = 1500;
 pub const MAX_MICROPHONE_DATAGRAM: usize = HEADER_LEN + MAX_MICROPHONE_PAYLOAD;
@@ -19,43 +23,31 @@ pub enum MediaError {
     Malformed,
 }
 
-#[derive(Clone, Copy)]
-enum Channel {
-    Video { parity: bool },
-    Audio { parity: bool },
-}
-
 pub struct Packet<'a> {
     header: DatagramHeader,
-    channel: Channel,
     payload: &'a [u8],
 }
 
 impl<'a> Packet<'a> {
     pub fn decode(bytes: &'a [u8]) -> Result<Self, MediaError> {
         let header = DatagramHeader::decode(bytes).map_err(|_| MediaError::Malformed)?;
-        let channel = match header.channel {
-            1 | 2
-                if header.media_epoch != 0
+        let valid_channel = match header.channel {
+            VIDEO_DATA_CHANNEL | VIDEO_PARITY_CHANNEL => {
+                header.media_epoch != 0
                     && header.flags & !0x0f == 0
                     && header.flags & (KEY_FRAME | REFERENCE_RECOVERY)
-                        != KEY_FRAME | REFERENCE_RECOVERY =>
-            {
-                Channel::Video {
-                    parity: header.channel == 2,
-                }
+                        != KEY_FRAME | REFERENCE_RECOVERY
             }
-            3 | 4 if header.media_epoch == 0 && header.flags == 0 => Channel::Audio {
-                parity: header.channel == 4,
-            },
-            _ => return Err(MediaError::Malformed),
+            AUDIO_DATA_CHANNEL | AUDIO_PARITY_CHANNEL => {
+                header.media_epoch == 0 && header.flags == 0
+            }
+            _ => false,
         };
-        if header.session_wire_id == 0 {
+        if !valid_channel || header.session_wire_id == 0 {
             return Err(MediaError::Malformed);
         }
         Ok(Self {
             header,
-            channel,
             payload: &bytes[HEADER_LEN..],
         })
     }
@@ -95,8 +87,10 @@ impl VideoLimits {
         &self,
         packet: Packet<'a>,
     ) -> Result<Option<(receive::Shard, &'a [u8])>, MediaError> {
-        let Channel::Video { parity } = packet.channel else {
-            return Err(MediaError::Malformed);
+        let parity = match packet.header.channel {
+            VIDEO_DATA_CHANNEL => false,
+            VIDEO_PARITY_CHANNEL => true,
+            _ => return Err(MediaError::Malformed),
         };
         let header = VideoHeader::decode(packet.payload).ok_or(MediaError::Malformed)?;
         let coding = &packet.payload[VideoHeader::LEN..];
@@ -158,8 +152,10 @@ impl AudioLimits {
         &self,
         packet: Packet<'a>,
     ) -> Result<Option<(audio::Shard, &'a [u8])>, MediaError> {
-        let Channel::Audio { parity } = packet.channel else {
-            return Err(MediaError::Malformed);
+        let parity = match packet.header.channel {
+            AUDIO_DATA_CHANNEL => false,
+            AUDIO_PARITY_CHANNEL => true,
+            _ => return Err(MediaError::Malformed),
         };
         let header = AudioHeader::decode(packet.payload).ok_or(MediaError::Malformed)?;
         let coding = &packet.payload[AudioHeader::LEN..];
@@ -186,23 +182,95 @@ impl AudioLimits {
 }
 
 #[cfg(feature = "c-api")]
-pub(crate) unsafe fn from_raw<'a>(ptr: *const u8, len: usize) -> Result<Packet<'a>, MediaError> {
-    if ptr.is_null() || len > usize::from(u16::MAX) {
+#[repr(C)]
+pub(crate) struct DecodedPacket {
+    header: DatagramHeader,
+    payload: *const u8,
+    payload_len: usize,
+}
+
+/// Borrow a packet returned by `stream_wire_decode_media`.
+///
+/// # Safety
+/// The packet view and its payload must remain readable for the returned borrow.
+#[cfg(feature = "c-api")]
+pub(crate) unsafe fn from_decoded<'a>(
+    packet: *const DecodedPacket,
+) -> Result<Packet<'a>, MediaError> {
+    let packet = unsafe { packet.as_ref() }.ok_or(MediaError::Malformed)?;
+    if packet.payload.is_null() || packet.payload_len > usize::from(u16::MAX) - HEADER_LEN {
         return Err(MediaError::Malformed);
     }
-    Packet::decode(unsafe { std::slice::from_raw_parts(ptr, len) })
+    Ok(Packet {
+        header: packet.header,
+        payload: unsafe { std::slice::from_raw_parts(packet.payload, packet.payload_len) },
+    })
 }
 
 #[cfg(feature = "c-api")]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn stream_wire_media_header(
+unsafe extern "C" fn stream_wire_decode_media(
     ptr: *const u8,
     len: usize,
-    out: *mut DatagramHeader,
+    out: *mut DecodedPacket,
 ) -> bool {
-    let (Ok(packet), Some(out)) = (unsafe { from_raw(ptr, len) }, unsafe { out.as_mut() }) else {
+    if ptr.is_null() || len > usize::from(u16::MAX) || out.is_null() {
+        return false;
+    }
+    let Ok(packet) = Packet::decode(unsafe { std::slice::from_raw_parts(ptr, len) }) else {
         return false;
     };
-    *out = packet.header;
+    unsafe {
+        out.write(DecodedPacket {
+            header: packet.header,
+            payload: packet.payload.as_ptr(),
+            payload_len: packet.payload.len(),
+        })
+    };
     true
+}
+
+#[cfg(all(test, feature = "c-api"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_media_decoder_borrows_payload_only_after_envelope_validation() {
+        let mut view = DecodedPacket {
+            header: DatagramHeader {
+                channel: 0,
+                flags: 0,
+                session_wire_id: 0,
+                media_epoch: 0,
+                sequence: 0,
+            },
+            payload: std::ptr::null(),
+            payload_len: 0,
+        };
+        let header = DatagramHeader {
+            channel: VIDEO_DATA_CHANNEL,
+            flags: KEY_FRAME,
+            session_wire_id: 17,
+            media_epoch: 5,
+            sequence: 19,
+        };
+        let mut bytes = [0; HEADER_LEN + 3];
+        bytes[..HEADER_LEN].copy_from_slice(&header.encode());
+        bytes[HEADER_LEN..].copy_from_slice(&[2, 3, 5]);
+
+        let decode = |bytes: &[u8], view| unsafe {
+            stream_wire_decode_media(bytes.as_ptr(), bytes.len(), view)
+        };
+        assert!(!decode(&bytes[..HEADER_LEN - 1], &mut view));
+        bytes[1] |= REFERENCE_RECOVERY;
+        assert!(!decode(&bytes, &mut view));
+        assert!(view.payload.is_null());
+        assert_eq!(view.header.session_wire_id, 0);
+
+        bytes[1] = KEY_FRAME;
+        assert!(decode(&bytes, &mut view));
+        assert_eq!(view.header, header);
+        assert_eq!(view.payload, bytes[HEADER_LEN..].as_ptr());
+        assert_eq!(unsafe { from_decoded(&view).unwrap() }.payload, &[2, 3, 5]);
+    }
 }

@@ -13,6 +13,11 @@ typedef struct {
     uint32_t media_epoch;
     uint32_t sequence;
 } StreamWireDatagramHeader;
+typedef struct {
+    StreamWireDatagramHeader header;
+    const uint8_t *payload;
+    size_t payload_len;
+} StreamWireMediaPacket;
 
 enum {
     STREAM_WIRE_OK = 0, STREAM_WIRE_INVALID_ARGUMENT = -1,
@@ -32,8 +37,10 @@ void stream_wire_encode_lane(StreamWireLane value, uint8_t *output);
 bool stream_wire_decode_lane(const uint8_t *input, StreamWireLane *out);
 void stream_wire_encode_envelope(StreamWireEnvelope value, uint8_t *output);
 bool stream_wire_decode_envelope(const uint8_t *input, StreamWireEnvelope *out);
-/* Route one received host audio or video datagram to its negotiated session. */
-bool stream_wire_media_header(const uint8_t *input, size_t len, StreamWireDatagramHeader *out);
+/* Decode a host media envelope and borrow its payload from input.
+ * On success, use header to route to a receiver and pass the packet view unchanged.
+ * The view expires with input. On failure, out is untouched. */
+bool stream_wire_decode_media(const uint8_t *input, size_t len, StreamWireMediaPacket *out);
 int32_t stream_wire_decode_header(const uint8_t *input, size_t len, StreamWireDatagramHeader *out);
 /* RS hooks for the checked moonlight protocol C ABI. Dimensions and readable,
  * non-overlapping row buffers are validated by its public entry points. */

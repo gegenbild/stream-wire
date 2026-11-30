@@ -1,6 +1,7 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include "stream_wire.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -25,8 +26,9 @@ typedef int32_t (*StreamWirePlayout)(void *, uint64_t, const StreamWireAudioPack
 StreamWireAudioReceiver *stream_wire_audio_new(uint32_t wire, uint16_t datagram_limit, uint16_t max_packet);
 void stream_wire_audio_reset(StreamWireAudioReceiver *);
 void stream_wire_audio_free(StreamWireAudioReceiver *);
-StreamWireAudioOutcome stream_wire_audio_push(StreamWireAudioReceiver *,
-    const uint8_t *, size_t, StreamWirePlayout, void *);
+/* Packet must be a live view from stream_wire_decode_media. */
+StreamWireAudioOutcome stream_wire_audio_push_packet(StreamWireAudioReceiver *,
+    const StreamWireMediaPacket *, StreamWirePlayout, void *);
 StreamWireAudioOutcome stream_wire_audio_expire(StreamWireAudioReceiver *, uint64_t, StreamWirePlayout, void *);
 #ifdef __cplusplus
 }

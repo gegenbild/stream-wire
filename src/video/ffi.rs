@@ -1,6 +1,6 @@
 //! Native ownership and direct writes into the Android adapter's AU storage.
 use super::receive::{Reason, Receiver, Status};
-use crate::media::{self, VideoLimits};
+use crate::media::{self, DecodedPacket, VideoLimits};
 use std::{ffi::c_void, ptr, slice};
 
 #[repr(C)]
@@ -51,10 +51,9 @@ unsafe extern "C" fn stream_wire_video_free(raw: *mut c_void) {
 type OutputFn = unsafe extern "C" fn(*mut c_void, u32, u8, usize) -> *mut u8;
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn stream_wire_video_push(
+unsafe extern "C" fn stream_wire_video_push_packet(
     raw: *mut c_void,
-    payload: *const u8,
-    size: usize,
+    packet: *const DecodedPacket,
     output: Option<OutputFn>,
     user: *mut c_void,
 ) -> Outcome {
@@ -66,7 +65,7 @@ unsafe extern "C" fn stream_wire_video_push(
     let (Some(video), Some(output)) = (unsafe { raw.cast::<Video>().as_mut() }, output) else {
         return result;
     };
-    let packet = unsafe { media::from_raw(payload, size) };
+    let packet = unsafe { media::from_decoded(packet) };
     let (shard, coding) = match packet.and_then(|p| video.limits.shard(p)) {
         Ok(Some(parts)) => parts,
         Ok(None) => {

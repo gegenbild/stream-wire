@@ -1,6 +1,7 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include "stream_wire.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -28,8 +29,9 @@ StreamWireVideoReceiver *stream_wire_video_new(uint32_t wire, uint32_t epoch,
     uint16_t datagram_limit, uint16_t maximum_shard, size_t max_au, uint32_t generation, uint8_t max_fec);
 void stream_wire_video_reset(StreamWireVideoReceiver *receiver);
 void stream_wire_video_free(StreamWireVideoReceiver *receiver);
-StreamWireVideoOutcome stream_wire_video_push(StreamWireVideoReceiver *receiver,
-    const uint8_t *datagram, size_t size,
+/* Packet must be a live view from stream_wire_decode_media. */
+StreamWireVideoOutcome stream_wire_video_push_packet(StreamWireVideoReceiver *receiver,
+    const StreamWireMediaPacket *packet,
     StreamWireVideoOutput output, void *user);
 #ifdef __cplusplus
 }
